@@ -1,0 +1,7 @@
+[Unit]
+Description=Virtual display for the ZCC tray app
+[Service]
+ExecStart=/usr/bin/Xvfb :0 -screen 0 1280x800x24 -nolisten tcp -ac
+Restart=always
+[Install]
+WantedBy=multi-user.target

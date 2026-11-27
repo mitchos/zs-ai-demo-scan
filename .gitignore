@@ -1,0 +1,6 @@
+.env
+events/
+__pycache__/
+zcc/*.deb
+zcc/ca/
+zcc/_to_delete/

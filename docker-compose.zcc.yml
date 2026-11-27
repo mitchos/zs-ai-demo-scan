@@ -1,0 +1,45 @@
+# Zscaler Client Connector "devices": each service is one enrolled Linux device with its own user.
+# Spike first:   docker compose -f docker-compose.zcc.yml up -d --build zcc-priya
+# Then all:      docker compose -f docker-compose.zcc.yml up -d
+# Simulated hardware per device: ZCC_HW_VENDOR / ZCC_HW_MODEL (optional ZCC_HW_SERIAL, ZCC_HW_UUID).
+name: zs-ai-zcc
+
+x-zcc: &zcc
+  build: ./zcc
+  image: zs-ai-demo/zcc:4.2.2
+  env_file: .env                  # needs ZCC_DEVICE_TOKEN
+  privileged: true                # systemd as PID 1 + tun device + route changes (lab only)
+  cgroup: host
+  tmpfs: [/run, /run/lock, /tmp]
+  volumes:
+    - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    - ./zcc/ca:/zcc-ca:ro
+  tty: true                       # console for the auto-login user session
+  restart: unless-stopped
+
+services:
+  zcc-priya:
+    <<: *zcc
+    hostname: acme-lt-priya
+    environment: &zcc-env
+      ZCC_CLOUD: ${ZCC_CLOUD:-zscalertwo}
+      ZCC_USER_DOMAIN: ${ZCC_USER_DOMAIN:-example.com}
+      ZCC_USERNAME: priya.nair
+      ZCC_HW_VENDOR: LENOVO
+      ZCC_HW_MODEL: ThinkPad X1 Carbon Gen 11
+  zcc-tom:
+    <<: *zcc
+    hostname: acme-lt-tom
+    environment:
+      <<: *zcc-env
+      ZCC_USERNAME: tom.walsh
+      ZCC_HW_VENDOR: Dell Inc.
+      ZCC_HW_MODEL: Latitude 7440
+  zcc-jo:
+    <<: *zcc
+    hostname: acme-lt-jo
+    environment:
+      <<: *zcc-env
+      ZCC_USERNAME: jo.support
+      ZCC_HW_VENDOR: HP
+      ZCC_HW_MODEL: HP EliteBook 840 14 inch G10 Notebook PC

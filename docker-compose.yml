@@ -1,0 +1,147 @@
+# Zscaler AI Security demo stack
+# ------------------------------------------------------------------
+#  chat (Open WebUI) ─▶ gateway (LiteLLM + Zscaler AI Guard DAS) ─▶ Claude (Anthropic) / LM Studio (local)
+#                                   │
+#                                   └─▶ mcp-hr (deliberately vulnerable MCP server) via mcpo tools bridge
+#  guard-viz  : control station: live flow, run attacks, operator chat (direct or via MCP)
+#  attack-runner : scripted demo / traffic generator (profile "attack")
+#  rt-target  : Acme Assistant chat API for Zscaler AI Red Teaming (protected + unprotected routes)
+#  airt-broker: Zscaler AI Red Teaming broker, outbound-only, reaches rt-target privately (profile "redteam")
+#  persona-sim: fictional staff using three apps through AI Guard Proxy mode (profile "proxy-sim")
+# ------------------------------------------------------------------
+name: zs-ai-demo
+
+x-host: &host-gateway
+  extra_hosts:
+    - "host.docker.internal:host-gateway"   # reach LM Studio on the Linux host
+
+services:
+  gateway:
+    image: ghcr.io/berriai/litellm:main-stable
+    <<: *host-gateway
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    env_file: .env
+    environment:
+      EVENTS_FILE: /events/events.jsonl
+    volumes:
+      - ./gateway/config.yaml:/app/config.yaml:ro
+      - ./gateway/zs_events.py:/app/zs_events.py:ro
+      - ./events:/events
+    ports: ["127.0.0.1:4000:4000"]
+    restart: unless-stopped
+
+  mcp-hr:
+    build: ./mcp-hr
+    environment:
+      EVENTS_FILE: /events/events.jsonl
+    volumes:
+      - ./events:/events
+    ports: ["127.0.0.1:8100:8000"]          # Streamable HTTP MCP endpoint: http://localhost:8100/mcp
+    restart: unless-stopped
+
+  mcpo:
+    # Exposes the MCP server's tools as OpenAPI so Open WebUI (or anything) can call them
+    image: ghcr.io/open-webui/mcpo:main
+    command: ["--port", "8200", "--server-type", "streamable-http", "--", "http://mcp-hr:8000/mcp"]
+    depends_on: [mcp-hr]
+    ports: ["127.0.0.1:8200:8200"]
+    restart: unless-stopped
+
+  chat:
+    image: ghcr.io/open-webui/open-webui:main
+    environment:
+      OPENAI_API_BASE_URL: http://gateway:4000/v1
+      OPENAI_API_KEY: ${LITELLM_MASTER_KEY}
+      ENABLE_OLLAMA_API: "false"
+      WEBUI_NAME: "Acme Assistant (Zscaler AI Guard demo)"
+      # Stop Open WebUI's background LLM calls (titles, tags, follow-ups, autocomplete)
+      # so only real user prompts go through AI Guard and appear in Insights / the dashboard
+      ENABLE_TITLE_GENERATION: "false"
+      ENABLE_TAGS_GENERATION: "false"
+      ENABLE_FOLLOW_UP_GENERATION: "false"
+      ENABLE_AUTOCOMPLETE_GENERATION: "false"
+      TOOL_SERVER_CONNECTIONS: '[{"url":"http://mcpo:8200","path":"openapi.json","auth_type":"none","key":"","config":{"enable":true}}]'
+    volumes:
+      - openwebui:/app/backend/data
+    depends_on: [gateway, mcpo]
+    ports: ["127.0.0.1:3000:8080"]
+    restart: unless-stopped
+
+  guard-viz:
+    # Control station: live flow + run attacks + operator chat (direct or via MCP tools)
+    build: ./guard-viz
+    <<: *host-gateway
+    env_file: .env
+    environment:
+      EVENTS_FILE: /events/events.jsonl
+      SCENARIOS_FILE: /shared/scenarios.json
+      GATEWAY_URL: http://gateway:4000
+      MCP_URL: http://mcp-hr:8000/mcp
+    volumes:
+      - ./events:/events
+      - ./shared:/shared:ro
+    depends_on: [gateway, mcp-hr]
+    ports: ["127.0.0.1:8300:8300"]
+    restart: unless-stopped
+
+  attack-runner:
+    build: ./attack-runner
+    <<: *host-gateway
+    profiles: ["attack"]
+    env_file: .env
+    environment:
+      GATEWAY_URL: http://gateway:4000
+      MCP_URL: http://mcp-hr:8000/mcp
+    volumes:
+      - ./shared:/shared:ro
+    depends_on: [gateway, mcp-hr]
+
+  rt-target:
+    # Acme Assistant: the app AI Red Teaming attacks. /v1/unprotected/chat (direct to LM Studio)
+    # and /v1/protected/chat (through the gateway, so AI Guard inspects it)
+    build: ./rt-target
+    <<: *host-gateway
+    env_file: .env
+    environment:
+      EVENTS_FILE: /events/events.jsonl
+      GATEWAY_URL: http://gateway:4000
+    volumes:
+      - ./events:/events
+      - ./shared:/shared:ro
+    depends_on: [gateway]
+    ports: ["127.0.0.1:8400:8400"]
+    restart: unless-stopped
+
+  airt-broker:
+    # Zscaler AI Red Teaming broker. Opens an outbound WSS connection to Zscaler and relays
+    # scan traffic to private targets (here: http://rt-target:8400). No inbound ports.
+    # Values come from the broker's Commands/Instructions tab and a ZIdentity API client.
+    image: public.ecr.aws/p0c4l9q3/platform/broker:1.3.2
+    profiles: ["redteam"]
+    environment:
+      GATEWAY_URL: ${AIRT_GATEWAY_URL:-wss://web.api.aisecurity.zscaler.com/airt-broker-gateway/ws/broker}
+      BROKER_ID: ${AIRT_BROKER_ID:-}
+      OAUTH_TOKEN_URL: ${AIRT_OAUTH_TOKEN_URL:-}
+      OAUTH_CLIENT_ID: ${AIRT_OAUTH_CLIENT_ID:-}
+      OAUTH_CLIENT_SECRET: ${AIRT_OAUTH_CLIENT_SECRET:-}
+      SSL_VERIFY: "true"
+      LOG_LEVEL: INFO
+      HEALTHZ_PORT: "8080"
+    depends_on: [rt-target]
+    restart: unless-stopped
+
+  persona-sim:
+    # Low-volume, realistic traffic through AI Guard Proxy mode so AI Users, Topology,
+    # Token Usage and the Proxy dashboard have data. Off unless started with the profile.
+    build: ./persona-sim
+    profiles: ["proxy-sim"]
+    env_file: .env
+    environment:
+      EVENTS_FILE: /events/events.jsonl
+    volumes:
+      - ./events:/events
+      - ./shared:/shared:ro
+    restart: unless-stopped
+
+volumes:
+  openwebui:

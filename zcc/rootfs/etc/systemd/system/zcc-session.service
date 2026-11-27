@@ -1,0 +1,18 @@
+# Logs the device user in through PAM (like a kiosk auto-login): logind gets an active session,
+# /run/user/1000 and the user D-Bus come up, and the ZCC tray runs inside that session on the virtual display.
+[Unit]
+Description=Device user session running the ZCC tray
+After=systemd-user-sessions.service systemd-logind.service xvfb.service dbus.service
+Requires=xvfb.service
+
+[Service]
+User=acme
+PAMName=login
+Environment=DISPLAY=:0 XDG_SESSION_TYPE=x11 XDG_SESSION_CLASS=user QT_QPA_PLATFORM=xcb QTWEBENGINE_DISABLE_SANDBOX=1
+ExecStartPre=/bin/sleep 5
+ExecStart=/opt/zscaler/scripts/zstray_desktop.sh --invoked-by-systemd
+Restart=always
+RestartSec=15
+
+[Install]
+WantedBy=multi-user.target

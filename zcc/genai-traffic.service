@@ -1,0 +1,10 @@
+[Unit]
+Description=Demo GenAI browsing for this persona
+After=zstunnel.service network-online.target
+[Service]
+EnvironmentFile=-/etc/genai-traffic.env
+ExecStart=/usr/local/bin/genai-traffic
+Restart=always
+RestartSec=30
+[Install]
+WantedBy=multi-user.target
