@@ -1,0 +1,13 @@
+{
+  "architectures": [
+    "BertForSequenceClassification"
+  ],
+  "model_type": "bert",
+  "num_labels": 4,
+  "id2label": {
+    "0": "orders",
+    "1": "returns",
+    "2": "billing",
+    "3": "other"
+  }
+}

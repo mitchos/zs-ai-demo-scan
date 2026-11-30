@@ -1,0 +1,13 @@
+# AI components used across the demo (gateway, agent, MCP server, classifier)
+anthropic>=0.40
+boto3>=1.35
+litellm>=1.50
+mcp<2
+fastmcp
+langgraph>=0.2
+langchain-aws>=0.2
+langchain-mcp-adapters>=0.1
+transformers>=4.44
+safetensors>=0.4
+torch>=2.3
+openai>=1.50
